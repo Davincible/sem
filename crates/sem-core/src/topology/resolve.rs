@@ -45,10 +45,18 @@ impl<'a> Resolver<'a> {
         // tsconfig `paths` come first, as in the TypeScript compiler: they are
         // how a workspace maps its own packages to source without a build.
         if let Some(tp) = self.ws.ts_paths_for(from_file) {
-            for c in tp.candidates(spec) {
-                if let Target::File(f) = self.file_or_path(&c) {
-                    return Target::File(f);
+            let mut asset = None;
+            for candidate in tp.candidates(spec) {
+                match self.file_or_path(&candidate) {
+                    file @ Target::File(_) => return file,
+                    Target::Path(path) if asset.is_none() && self.ws.root.join(&path).is_file() => {
+                        asset = Some(Target::Path(path));
+                    }
+                    _ => {}
                 }
+            }
+            if let Some(asset) = asset {
+                return asset;
             }
         }
         if let Some((idx, sub)) = self.ws.package_of_specifier(spec) {

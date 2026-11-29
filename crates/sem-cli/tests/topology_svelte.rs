@@ -54,6 +54,7 @@ fn component_and_script_imports_reach_svelte_tests() {
 </script>
 <script>
     import Child from './Child.svelte';
+    import '$lib/motion.css';
 </script>
 <!-- <script>import './unused';</script> -->
 <Child />
@@ -81,6 +82,8 @@ fn component_and_script_imports_reach_svelte_tests() {
         "src/lib/flags.svelte.js",
         "export const enabled = $state(true);",
     );
+    write(root, "src/lib/motion.css", ":root { --duration: 0s; }");
+    write(root, "src/independent.test.ts", "export {};");
     write(root, "src/lib/unused.ts", "export const unused = 1;");
     write(
         root,
@@ -97,7 +100,9 @@ fn component_and_script_imports_reach_svelte_tests() {
         ("src/lib/before.ts", json!(["src/pane.test.ts"])),
         ("src/lib/counter.svelte.ts", json!(["src/pane.test.ts"])),
         ("src/lib/flags.svelte.js", json!(["src/pane.test.ts"])),
+        ("src/lib/motion.css", json!(["src/pane.test.ts"])),
         ("src/lib/unused.ts", json!([])),
+        ("package.json", json!(["src/independent.test.ts", "src/pane.test.ts"])),
     ] {
         let mut source = fs::read_to_string(root.join(file)).unwrap();
         source.push('\n');
@@ -118,7 +123,9 @@ fn component_and_script_imports_reach_svelte_tests() {
             String::from_utf8_lossy(&output.stderr)
         );
         let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
-        assert_eq!(report["unmatchedChangedPaths"], json!([]), "{file}");
+        if file != "package.json" {
+            assert_eq!(report["unmatchedChangedPaths"], json!([]), "{file}");
+        }
         assert_eq!(report["affectedTests"], expected, "{file}");
     }
 }

@@ -509,6 +509,14 @@ fn path(g: &Graph, from: &str, to: &str) -> Result<Value, String> {
     })
 }
 
+pub(super) fn root_dependency_input(path: &str) -> bool {
+    matches!(
+        path,
+        "package.json" | "bun.lock" | "bun.lockb" | "package-lock.json"
+            | "npm-shrinkwrap.json" | "pnpm-lock.yaml" | "yarn.lock"
+    )
+}
+
 fn affected_tests(l: &Loaded, g: &Graph, changed: &[String]) -> Value {
     let rev = algo::reverse(&g.adjacency());
     let root = l.common.root.trim_end_matches('/');
@@ -561,6 +569,11 @@ fn affected_tests(l: &Loaded, g: &Graph, changed: &[String]) -> Value {
                 stack.push(p);
             }
         }
+    }
+    // The workspace's dependency inputs can change any test's dependency
+    // graph, including packages outside the scanned source tree.
+    if root.is_empty() && changed.iter().any(|path| root_dependency_input(path)) {
+        tests.extend(g.nodes.iter().filter(|n| n.file_kind == Some(FileKind::Test)).map(|n| n.id.clone()));
     }
     json!({ "query": "affected-tests", "changedPaths": changed, "affectedTests": tests, "directlyAffectedTests": direct,
             "unmatchedChangedPaths": unmatched, "outOfScopeChangedPaths": out_of_scope })
