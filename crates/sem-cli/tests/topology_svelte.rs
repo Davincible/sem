@@ -74,7 +74,7 @@ fn component_and_script_imports_reach_svelte_tests() {
     write(
         root,
         "src/lib/counter.svelte.ts",
-        "import { enabled } from ./'flags.svelte.js'; export const count = $derived(enabled ? 1 : 0);",
+        "import { enabled } from './flags.svelte.js'; export const count = $derived(enabled ? 1 : 0);",
     );
     write(
         root,
@@ -93,6 +93,7 @@ fn component_and_script_imports_reach_svelte_tests() {
 
     for (file, expected) in [
         ("src/lib/Pane.svelte", json!(["src/pane.test.ts"])),
+        ("src/lib/Child.svelte", json!(["src/pane.test.ts"])),
         ("src/lib/before.ts", json!(["src/pane.test.ts"])),
         ("src/lib/counter.svelte.ts", json!(["src/pane.test.ts"])),
         ("src/lib/flags.svelte.js", json!(["src/pane.test.ts"])),
