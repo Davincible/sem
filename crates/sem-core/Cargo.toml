@@ -37,7 +37,7 @@ oxc-fastpath = [
 ]
 
 # Module topology (reference graph + graph math) for JS/TS workspaces.
-topology = ["oxc-fastpath", "parallel", "lang-typescript"]
+topology = ["oxc-fastpath", "parallel", "lang-typescript", "lang-svelte"]
 
 # Grammar groups
 grammar-core = [

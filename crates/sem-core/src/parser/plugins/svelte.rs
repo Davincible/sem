@@ -25,6 +25,27 @@ thread_local! {
     });
 }
 
+/// Instance and module scripts with their position in a Svelte component.
+#[cfg(feature = "topology")]
+pub(crate) fn topology_scripts(source: &str) -> Vec<(&str, bool, u32)> {
+    let Some(tree) = SVELTE_PARSER.with(|parser| parser.borrow_mut().parse(source.as_bytes(), None)) else {
+        return Vec::new();
+    };
+    let root = tree.root_node();
+    let mut cursor = root.walk();
+    let blocks = root.named_children(&mut cursor).filter_map(|node| {
+        let tag = element_tag_node(node)?;
+        let name = text_for_node(source, tag.child_by_field_name("name")?)?;
+        if !name.eq_ignore_ascii_case("script") {
+            return None;
+        }
+        let body = element_raw_text_node(node)?;
+        let ts = ScriptLanguage::from_attr(tag_attribute_value(tag, "lang", source)) == ScriptLanguage::TypeScript;
+        Some((text_for_node(source, body)?, ts, body.start_position().row as u32))
+    }).collect();
+    blocks
+}
+
 pub struct SvelteParserPlugin;
 
 impl SemanticParserPlugin for SvelteParserPlugin {

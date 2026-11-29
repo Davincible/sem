@@ -165,10 +165,15 @@ pub fn discover(root: &Path, dirs: &[&str]) -> Vec<TsPaths> {
     let mut memo = HashMap::new();
     for dir in dirs {
         let rel = if dir.is_empty() { "tsconfig.json".to_string() } else { format!("{dir}/tsconfig.json") };
-        if !root.join(&rel).is_file() {
-            continue;
-        }
         let (paths, base_url) = effective(root, &rel, 0, &mut memo);
+        // The normal SvelteKit tsconfig inherits this file through "extends".
+        // Also read the generated paths when the app has no authored path map.
+        let (paths, base_url) = if paths.is_none() {
+            let kit = normalize(&format!("{dir}/.svelte-kit/tsconfig.json"));
+            effective(root, &kit, 0, &mut memo)
+        } else {
+            (paths, base_url)
+        };
         let Some((decl_dir, table)) = paths else { continue };
         out.push(TsPaths { dir: dir.to_string(), base: base_url.unwrap_or(decl_dir), paths: table });
     }

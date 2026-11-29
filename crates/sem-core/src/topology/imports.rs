@@ -67,7 +67,24 @@ pub fn source_type_for(path: &str) -> Option<SourceType> {
 /// All module references in `content`. Parse errors still yield whatever the
 /// recovering parser produced; the caller learns about them via `errors`.
 pub fn module_refs(path: &str, content: &str) -> (Vec<ModuleRef>, usize) {
-    let Some(st) = source_type_for(path) else { return (Vec::new(), 0) };
+    if path.to_ascii_lowercase().ends_with(".svelte") {
+        let mut refs = Vec::new();
+        let mut errors = 0;
+        for (source, ts, line_offset) in crate::parser::plugins::svelte::topology_scripts(content) {
+            let kind = if ts { SourceType::ts() } else { SourceType::mjs() };
+            let (mut block_refs, block_errors) = parse_module_refs(source, kind);
+            for reference in &mut block_refs {
+                reference.line += line_offset;
+            }
+            refs.extend(block_refs);
+            errors += block_errors;
+        }
+        return (refs, errors);
+    }
+    source_type_for(path).map_or_else(|| (Vec::new(), 0), |kind| parse_module_refs(content, kind))
+}
+
+fn parse_module_refs(content: &str, st: SourceType) -> (Vec<ModuleRef>, usize) {
     let allocator = Allocator::default();
     let parsed = oxc_parser::Parser::new(&allocator, content, st).parse();
     let mut v = Collector { refs: Vec::new(), line_starts: line_starts(content) };

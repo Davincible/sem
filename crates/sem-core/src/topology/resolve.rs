@@ -19,7 +19,7 @@ pub enum Target {
     External(String),
 }
 
-const EXTS: &[&str] = &[".ts", ".tsx", ".mts", ".cts", ".d.ts", ".js", ".jsx", ".mjs", ".cjs"];
+const EXTS: &[&str] = &[".ts", ".tsx", ".mts", ".cts", ".d.ts", ".js", ".jsx", ".mjs", ".cjs", ".svelte"];
 const CONDITIONS: &[&str] = &["bun", "import", "module", "types", "default", "node", "require", "browser"];
 
 pub struct Resolver<'a> {

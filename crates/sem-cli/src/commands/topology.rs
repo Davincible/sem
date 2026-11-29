@@ -59,7 +59,7 @@ pub struct Common {
     #[arg(long)]
     root_package: bool,
     /// Source extensions to scan
-    #[arg(long = "ext", num_args = 1.., default_values = [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"])]
+    #[arg(long = "ext", num_args = 1.., default_values = [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs", ".svelte"])]
     exts: Vec<String>,
     /// Directory names never descended into
     #[arg(long = "skip-dir", num_args = 1.., default_values = ["node_modules", "dist", "dist-types"])]

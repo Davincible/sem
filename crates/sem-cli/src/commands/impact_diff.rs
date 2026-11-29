@@ -35,7 +35,7 @@ pub struct ImpactDiffOptions {
     pub no_default_excludes: bool,
 }
 
-const JS_TS: [&str; 8] = [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"];
+const MODULE_EXTENSIONS: [&str; 9] = [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs", ".svelte"];
 
 fn scope_of(root: &Path, range: &str) -> Result<DiffScope, Box<dyn std::error::Error>> {
     if range.contains("..") {
@@ -56,8 +56,8 @@ pub fn impact_diff_command(opts: ImpactDiffOptions) -> Result<(), Box<dyn std::e
 
     if matches!(opts.mode, ImpactMode::Tests) {
         let changed: Vec<String> = file_changes.iter().map(|f| f.file_path.clone()).collect();
-        let touches_js = changed.iter().any(|f| JS_TS.iter().any(|e| f.ends_with(e)));
-        if touches_js && super::topology::is_js_workspace(&root.to_string_lossy()) {
+        let touches_module = changed.iter().any(|f| MODULE_EXTENSIONS.iter().any(|e| f.ends_with(e)));
+        if touches_module && super::topology::is_js_workspace(&root.to_string_lossy()) {
             return super::topology::print_affected_tests(&root.to_string_lossy(), changed);
         }
     }
