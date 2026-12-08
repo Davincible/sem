@@ -1194,7 +1194,6 @@ fn impact_diff_reports_an_unresolvable_entity_as_unmatched_and_succeeds() {
     let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(v["unmatchedChangedPaths"], serde_json::json!(["notes.txt"]));
     assert_eq!(v["affectedTests"], serde_json::json!([]));
-    assert!(String::from_utf8_lossy(&out.stderr).contains("notes.txt"));
 
     // Not a JS workspace: still success, still the path in the JSON.
     fs::remove_file(r.join("package.json")).unwrap();
@@ -1207,7 +1206,57 @@ fn impact_diff_reports_an_unresolvable_entity_as_unmatched_and_succeeds() {
         &["impact", "--diff", "HEAD~1..HEAD", "--tests", "--json"],
     );
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("notes.txt"));
     let last = String::from_utf8_lossy(&out.stdout).lines().last().unwrap().to_string();
     let v: serde_json::Value = serde_json::from_str(&last).unwrap();
     assert_eq!(v["unmatchedChangedPaths"], serde_json::json!(["notes.txt"]));
+}
+
+#[test]
+fn impact_diff_tests_in_a_js_workspace_is_always_one_json_object() {
+    // Callers `JSON.parse` stdout once. A data file next to code, or next to a file the module
+    // graph does not own (.py), must still give one affected-tests object that lists the
+    // data file as unmatched.
+    let dir = TempDir::new().unwrap();
+    let r = dir.path();
+    git(r, &["init", "-q"], None);
+    git(r, &["config", "user.email", "t@example.com"], None);
+    git(r, &["config", "user.name", "T"], None);
+    git(r, &["config", "commit.gpgsign", "false"], None);
+    fs::create_dir_all(r.join("src")).unwrap();
+    fs::write(r.join("package.json"), r#"{"name":"app","version":"1.0.0"}"#).unwrap();
+    fs::write(r.join("notes.txt"), "one\ntwo\n").unwrap();
+    fs::write(r.join("tool.py"), "def run():\n    return 1\n").unwrap();
+    fs::write(r.join("src").join("a.ts"), "export function a() { return 1; }\n").unwrap();
+    fs::write(
+        r.join("src").join("a.test.ts"),
+        "import { a } from \"./a\";\ntest(\"a\", () => expect(a()).toBe(1));\n",
+    )
+    .unwrap();
+    git(r, &["add", "-A"], None);
+    git(r, &["commit", "-qm", "init"], Some("@1700000000 +0530"));
+    let cache = TempDir::new().unwrap();
+    let one_object = |range: &str| -> serde_json::Value {
+        let out = sem(r, cache.path(), &["impact", "--diff", range, "--tests", "--json"]);
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        serde_json::from_slice(&out.stdout).unwrap_or_else(|e| {
+            panic!("stdout is not one JSON value ({e}):\n{}", String::from_utf8_lossy(&out.stdout))
+        })
+    };
+
+    fs::write(r.join("notes.txt"), "one\ntwo\nthree\n").unwrap();
+    fs::write(r.join("src").join("a.ts"), "export function a() { return 2; }\n").unwrap();
+    git(r, &["commit", "-qam", "ts and txt"], Some("@1700000100 +0530"));
+    let v = one_object("HEAD~1..HEAD");
+    assert_eq!(v["affectedTests"], serde_json::json!(["src/a.test.ts"]), "{v}");
+    assert_eq!(v["unmatchedChangedPaths"], serde_json::json!(["notes.txt"]));
+
+    fs::write(r.join("notes.txt"), "one\ntwo\nthree\nfour\n").unwrap();
+    fs::write(r.join("tool.py"), "def run():\n    return 2\n").unwrap();
+    git(r, &["commit", "-qam", "py and txt"], Some("@1700000200 +0530"));
+    let v = one_object("HEAD~1..HEAD");
+    assert_eq!(v["affectedTests"], serde_json::json!([]));
+    let mut unmatched: Vec<String> = serde_json::from_value(v["unmatchedChangedPaths"].clone()).unwrap();
+    unmatched.sort();
+    assert_eq!(unmatched, ["notes.txt", "tool.py"]);
 }

@@ -60,7 +60,12 @@ pub fn impact_diff_command(opts: ImpactDiffOptions) -> Result<(), Box<dyn std::e
             MODULE_EXTENSIONS.iter().any(|e| f.ends_with(e))
                 || super::topology::root_dependency_input(f)
         });
-        if touches_module && super::topology::is_js_workspace(&root.to_string_lossy()) {
+        // With --json a caller parses stdout as one document, so a JS workspace always answers
+        // in the module graph's shape: files it does not own (.py, .txt) come back under
+        // `unmatchedChangedPaths` instead of as per-entity reports.
+        if (touches_module || opts.json)
+            && super::topology::is_js_workspace(&root.to_string_lossy())
+        {
             return super::topology::print_affected_tests(&root.to_string_lossy(), changed);
         }
     }
@@ -103,7 +108,6 @@ pub fn impact_diff_command(opts: ImpactDiffOptions) -> Result<(), Box<dyn std::e
     // One `sem impact --entity-id` per entity, as its own process: an entity
     // the working tree no longer has is refused by that run alone.
     let exe = std::env::current_exe()?;
-    let mut succeeded = 0usize;
     for (id, file) in ids.into_iter().zip(entity_files) {
         let mut cmd = std::process::Command::new(&exe);
         // The child gets the options this run resolved, not the shell's defaults.
@@ -145,9 +149,7 @@ pub fn impact_diff_command(opts: ImpactDiffOptions) -> Result<(), Box<dyn std::e
         }
         // An entity the working tree no longer resolves never fails the run: its file is
         // reported as unmatched, which callers read as "cannot say, assume affected".
-        if cmd.status()?.success() {
-            succeeded += 1;
-        } else if !unmatched.contains(&file) {
+        if !cmd.status()?.success() && !unmatched.contains(&file) {
             unmatched.push(file);
         }
     }
@@ -159,12 +161,7 @@ pub fn impact_diff_command(opts: ImpactDiffOptions) -> Result<(), Box<dyn std::e
         unmatched.join(", ")
     );
     if opts.json && matches!(opts.mode, ImpactMode::Tests) {
-        let nothing_analyzed = succeeded == 0;
-        if nothing_analyzed && super::topology::is_js_workspace(&root.to_string_lossy()) {
-            // The module-graph shape callers already parse, with these files as unmatched.
-            let changed = file_changes.iter().map(|f| f.file_path.clone()).collect();
-            return super::topology::print_affected_tests(&root.to_string_lossy(), changed);
-        }
+        // Not a JS workspace (that case answered above): a last line after the entity reports.
         println!(
             "{}",
             serde_json::json!({ "unmatchedChangedPaths": unmatched, "outOfScopeChangedPaths": [] })
