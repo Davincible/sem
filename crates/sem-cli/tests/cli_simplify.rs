@@ -1160,3 +1160,54 @@ fn mcp_review_sessions_also_list_the_listener_tools() {
         ]
     );
 }
+
+#[test]
+fn impact_diff_reports_an_unresolvable_entity_as_unmatched_and_succeeds() {
+    // `notes.txt` has no language plugin: the diff chunks it into `lines 1-3`, the graph
+    // never holds it. That used to fail the whole run with no JSON on stdout.
+    let dir = TempDir::new().unwrap();
+    let r = dir.path();
+    git(r, &["init", "-q"], None);
+    git(r, &["config", "user.email", "t@example.com"], None);
+    git(r, &["config", "user.name", "T"], None);
+    git(r, &["config", "commit.gpgsign", "false"], None);
+    fs::write(r.join("package.json"), r#"{"name":"app","version":"1.0.0"}"#).unwrap();
+    fs::write(r.join("notes.txt"), "one\ntwo\nthree\n").unwrap();
+    fs::write(
+        r.join("a.ts"),
+        "export function a() { return 1; }\n",
+    )
+    .unwrap();
+    git(r, &["add", "-A"], None);
+    git(r, &["commit", "-qm", "init"], Some("@1700000000 +0530"));
+    fs::write(r.join("notes.txt"), "one\ntwo\nthree\nfour\n").unwrap();
+    git(r, &["commit", "-qam", "notes"], Some("@1700000100 +0530"));
+    let cache = TempDir::new().unwrap();
+
+    // JS workspace: the module-graph shape, the file listed as unmatched.
+    let out = sem(
+        r,
+        cache.path(),
+        &["impact", "--diff", "HEAD~1..HEAD", "--tests", "--json"],
+    );
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(v["unmatchedChangedPaths"], serde_json::json!(["notes.txt"]));
+    assert_eq!(v["affectedTests"], serde_json::json!([]));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("notes.txt"));
+
+    // Not a JS workspace: still success, still the path in the JSON.
+    fs::remove_file(r.join("package.json")).unwrap();
+    git(r, &["commit", "-qam", "drop package.json"], Some("@1700000200 +0530"));
+    fs::write(r.join("notes.txt"), "one\ntwo\nthree\nfour\nfive\n").unwrap();
+    git(r, &["commit", "-qam", "notes again"], Some("@1700000300 +0530"));
+    let out = sem(
+        r,
+        cache.path(),
+        &["impact", "--diff", "HEAD~1..HEAD", "--tests", "--json"],
+    );
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let last = String::from_utf8_lossy(&out.stdout).lines().last().unwrap().to_string();
+    let v: serde_json::Value = serde_json::from_str(&last).unwrap();
+    assert_eq!(v["unmatchedChangedPaths"], serde_json::json!(["notes.txt"]));
+}

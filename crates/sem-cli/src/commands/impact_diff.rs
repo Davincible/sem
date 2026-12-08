@@ -68,13 +68,25 @@ pub fn impact_diff_command(opts: ImpactDiffOptions) -> Result<(), Box<dyn std::e
     let registry = super::create_registry(&root.to_string_lossy());
     let diff = compute_semantic_diff(&file_changes, &registry, None, None);
     let mut ids: Vec<String> = Vec::new();
+    let mut entity_files: Vec<String> = Vec::new();
+    // Files whose changed entities the working-tree graph cannot hold. The graph indexes only
+    // files with a language plugin, but the diff also chunks any other file (`notes.txt`,
+    // `data.csv`) into line-range entities, so their ids never resolve.
+    let mut unmatched: Vec<String> = Vec::new();
     for c in &diff.changes {
         if matches!(c.change_type, ChangeType::Deleted) || ids.contains(&c.entity_id) {
             continue;
         }
+        if registry.get_explicit_plugin(&c.file_path).is_none() {
+            if !unmatched.contains(&c.file_path) {
+                unmatched.push(c.file_path.clone());
+            }
+            continue;
+        }
         ids.push(c.entity_id.clone());
+        entity_files.push(c.file_path.clone());
     }
-    if ids.is_empty() {
+    if ids.is_empty() && unmatched.is_empty() {
         if !opts.json {
             println!("No changed entities in {}.", opts.range);
         }
@@ -86,12 +98,13 @@ pub fn impact_diff_command(opts: ImpactDiffOptions) -> Result<(), Box<dyn std::e
             ids.len()
         );
         ids.truncate(MAX_ENTITIES);
+        entity_files.truncate(MAX_ENTITIES);
     }
     // One `sem impact --entity-id` per entity, as its own process: an entity
     // the working tree no longer has is refused by that run alone.
     let exe = std::env::current_exe()?;
-    let mut missing = 0usize;
-    for id in ids {
+    let mut succeeded = 0usize;
+    for (id, file) in ids.into_iter().zip(entity_files) {
         let mut cmd = std::process::Command::new(&exe);
         // The child gets the options this run resolved, not the shell's defaults.
         super::without_cli_defaults(&mut cmd);
@@ -130,12 +143,32 @@ pub fn impact_diff_command(opts: ImpactDiffOptions) -> Result<(), Box<dyn std::e
         if opts.no_default_excludes {
             cmd.arg("--no-default-excludes");
         }
-        if !cmd.status()?.success() {
-            missing += 1;
+        // An entity the working tree no longer resolves never fails the run: its file is
+        // reported as unmatched, which callers read as "cannot say, assume affected".
+        if cmd.status()?.success() {
+            succeeded += 1;
+        } else if !unmatched.contains(&file) {
+            unmatched.push(file);
         }
     }
-    if missing > 0 {
-        eprintln!("sem impact --diff: {missing} changed entit{} could not be analyzed in the working tree", if missing == 1 { "y" } else { "ies" });
+    if unmatched.is_empty() {
+        return Ok(());
+    }
+    eprintln!(
+        "sem impact --diff: could not analyze {} in the working tree; reported as unmatched",
+        unmatched.join(", ")
+    );
+    if opts.json && matches!(opts.mode, ImpactMode::Tests) {
+        let nothing_analyzed = succeeded == 0;
+        if nothing_analyzed && super::topology::is_js_workspace(&root.to_string_lossy()) {
+            // The module-graph shape callers already parse, with these files as unmatched.
+            let changed = file_changes.iter().map(|f| f.file_path.clone()).collect();
+            return super::topology::print_affected_tests(&root.to_string_lossy(), changed);
+        }
+        println!(
+            "{}",
+            serde_json::json!({ "unmatchedChangedPaths": unmatched, "outOfScopeChangedPaths": [] })
+        );
     }
     Ok(())
 }
